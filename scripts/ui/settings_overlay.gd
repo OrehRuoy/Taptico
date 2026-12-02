@@ -4,6 +4,8 @@ extends Control
 signal preview_enjoy_requested
 signal simulate_enjoy_requested
 
+const _ReviewFallback := preload("res://scripts/services/review_fallback.gd")
+
 const FRAME_TEX := preload("res://assets/modules/paywall_frame.png")
 const TITLE_TEX := preload("res://assets/modules/title_settings.png")
 const CLOSE_TEX := preload("res://assets/modules/btn_close_x.png")
@@ -22,6 +24,7 @@ var _frame: TextureRect
 var _title: TextureRect
 var _title_label: Label
 var _hint_lab: Label
+var _rate_btn: Button
 var _more_btn: Button
 var _close: TextureButton
 var _scroll: ScrollContainer
@@ -210,6 +213,16 @@ func _build() -> void:
 	_col.add_child(hint)
 
 	_col.add_child(_section_label(tr("SETTINGS_HELP")))
+	_rate_btn = Button.new()
+	_rate_btn.text = tr("SETTINGS_RATE")
+	_rate_btn.custom_minimum_size = Vector2(0, 50)
+	_rate_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rate_btn.focus_mode = Control.FOCUS_ACCESSIBILITY
+	_rate_btn.accessibility_name = _rate_btn.text
+	_rate_btn.pressed.connect(_on_rate)
+	_style_toggle(_rate_btn)
+	_col.add_child(_rate_btn)
+
 	_more_btn = Button.new()
 	_more_btn.text = tr("SETTINGS_MORE_BY")
 	_more_btn.custom_minimum_size = Vector2(0, 50)
@@ -380,6 +393,8 @@ func _layout_card() -> void:
 			TextFit.fit(_title_label, 28)
 	if _hint_lab:
 		TextFit.fit(_hint_lab, 12)
+	if _rate_btn:
+		TextFit.fit_button(_rate_btn, 16, 0.7, true)
 	if _more_btn:
 		TextFit.fit_button(_more_btn, 16, 0.7, true)
 	TextFit.fit(_vol_lab, 14)
@@ -529,6 +544,13 @@ func _on_simulate_enjoy() -> void:
 func _on_reset_enjoy() -> void:
 	EnjoyPrompt.reset_for_debug()
 	AudioFeel.play_tick(0.8)
+
+
+func _on_rate() -> void:
+	var url := _ReviewFallback.store_url_for(OS.get_name())
+	if url.is_empty():
+		return
+	OS.shell_open(url)
 
 
 func _on_more_by() -> void:

@@ -8,8 +8,8 @@ import com.google.android.play.core.review.ReviewManager;
 import com.google.android.play.core.review.ReviewManagerFactory;
 
 /**
- * Play In-App Review fallback when the InappReview plugin singleton is missing.
- * Does not open a browser.
+ * Legacy Play review helper. The Enjoying card no longer calls this.
+ * IAPManager opens the Play listing when the plugin is missing or the flow fails.
  */
 public final class InAppReviewBridge {
 	private static final String TAG = "InAppReviewBridge";

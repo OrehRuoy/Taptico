@@ -37,6 +37,8 @@ protected:
 		ADD_SIGNAL(MethodInfo("entitlements_updated", PropertyInfo(Variant::BOOL, "unlocked")));
 		ADD_SIGNAL(MethodInfo("products_loaded", PropertyInfo(Variant::STRING, "price")));
 		ADD_SIGNAL(MethodInfo("products_failed", PropertyInfo(Variant::STRING, "message")));
+		ADD_SIGNAL(MethodInfo("review_requested"));
+		ADD_SIGNAL(MethodInfo("review_failed"));
 	}
 
 public:
@@ -78,6 +80,18 @@ void emit_products_loaded(const char *price) {
 void emit_products_failed(const char *message) {
 	if (storekit_singleton) {
 		storekit_singleton->emit_signal("products_failed", String::utf8(message));
+	}
+}
+
+void emit_review_requested() {
+	if (storekit_singleton) {
+		storekit_singleton->emit_signal("review_requested");
+	}
+}
+
+void emit_review_failed() {
+	if (storekit_singleton) {
+		storekit_singleton->emit_signal("review_failed");
 	}
 }
 

@@ -9,6 +9,8 @@ void emit_purchase_failed(const char *message);
 void emit_entitlements_updated(bool unlocked);
 void emit_products_loaded(const char *price);
 void emit_products_failed(const char *message);
+void emit_review_requested(void);
+void emit_review_failed(void);
 
 static NSString *g_product_id = @"com.orehruoy.taptico.lifetime";
 static NSString *g_price = @"";
@@ -312,7 +314,7 @@ void storekit_restore() {
 }
 
 void storekit_request_review() {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    on_main(^{
         if (@available(iOS 16.0, *)) {
             UIWindowScene *scene = nil;
             for (UIScene *candidate in UIApplication.sharedApplication.connectedScenes) {
@@ -332,8 +334,12 @@ void storekit_request_review() {
             }
             if (scene != nil) {
                 [SKStoreReviewController requestReviewInScene:scene];
+                // Handed to StoreKit. There is no callback for whether the sheet appeared.
+                emit_review_requested();
+                return;
             }
         }
+        emit_review_failed();
     });
 }
 

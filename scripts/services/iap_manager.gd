@@ -5,6 +5,7 @@ extends Node
 const PRODUCT_LIFETIME := "com.orehruoy.taptico.lifetime"
 const STORE_TIMEOUT_SEC := 45.0
 const FALLBACK_PRICE := "$4.99"
+const _ReviewFallback := preload("res://scripts/services/review_fallback.gd")
 
 signal purchase_started
 signal purchase_succeeded
@@ -30,6 +31,8 @@ var _purchase_query_lock: bool = false
 var _ack_lock: bool = false
 var _inapp_review: InappReview = null
 var _android_review_active: bool = false
+var _review = null
+var _review_token: int = 0
 
 
 func _ready() -> void:
@@ -147,16 +150,95 @@ func restore_purchases() -> void:
 
 
 func request_review() -> void:
+	if _review != null and str(_review.phase) == "waiting":
+		return
+	var flow := _ReviewFallback.new()
+	flow.platform_name = OS.get_name()
+	flow.plugin_ready = _review_plugin_ready()
+	_review = flow
+	_review_token += 1
+	var token := _review_token
+	var action := str(flow.begin())
+	if action == "store":
+		_open_store_review(str(flow.opened_url))
+		return
+	if action != "native":
+		if OS.has_feature("editor"):
+			print("[IAP] Apple’s in-app review sheet would open on iPhone.")
+		return
+	if not _dispatch_native_review():
+		_fail_open_review(token)
+		return
+	_arm_review_timeout(token)
+
+
+func _review_plugin_ready() -> bool:
 	if Platform.is_android():
-		_start_android_review()
+		return Engine.has_singleton("InappReviewPlugin")
+	if Platform.is_ios():
+		return _plugin != null and _plugin.has_method("request_review")
+	return false
+
+
+func _dispatch_native_review() -> bool:
+	if Platform.is_android():
+		var node := _ensure_android_review()
+		if node == null:
+			return false
+		_android_review_active = true
+		node.generate_review_info()
+		return true
+	if _plugin == null or not _plugin.has_method("request_review"):
+		return false
+	_connect_ios_review_signals()
+	_plugin.call("request_review")
+	return true
+
+
+func _connect_ios_review_signals() -> void:
+	if _plugin == null:
 		return
-	if _plugin != null and _plugin.has_method("request_review"):
-		_plugin.call("request_review")
+	if _plugin.has_signal("review_failed") and not _plugin.is_connected("review_failed", _on_ios_review_failed):
+		_plugin.connect("review_failed", _on_ios_review_failed)
+	if _plugin.has_signal("review_requested") and not _plugin.is_connected("review_requested", _on_ios_review_requested):
+		_plugin.connect("review_requested", _on_ios_review_requested)
+
+
+func _on_ios_review_failed() -> void:
+	_fail_open_review(_review_token)
+
+
+func _on_ios_review_requested() -> void:
+	if _review == null:
 		return
-	if OS.has_feature("editor"):
-		print("[IAP] Apple’s in-app review sheet would open on iPhone.")
+	# StoreKit accepted the request. It does not say whether the sheet appeared.
+	_review.note_finished()
+
+
+func _arm_review_timeout(token: int) -> void:
+	var seconds := float(_ReviewFallback.TIMEOUT_SEC)
+	get_tree().create_timer(seconds).timeout.connect(func() -> void:
+		if token != _review_token or _review == null:
+			return
+		if str(_review.note_timeout()) == "store":
+			_android_review_active = false
+			_open_store_review(str(_review.opened_url))
+	, CONNECT_ONE_SHOT)
+
+
+func _fail_open_review(token: int) -> void:
+	if token != _review_token or _review == null:
 		return
-	push_warning("StoreKit request_review is not in this build. Export a new iOS build after the plugin rebuilds.")
+	_android_review_active = false
+	if str(_review.note_failure()) == "store":
+		_open_store_review(str(_review.opened_url))
+
+
+func _open_store_review(url: String) -> void:
+	if url.is_empty():
+		return
+	push_warning("In-app review did not complete; opening the store review page.")
+	OS.shell_open(url)
 
 
 func _begin_op() -> void:
@@ -530,23 +612,6 @@ func _extract_formatted_price(detail: Dictionary) -> String:
 	return str(detail.get("formatted_price", detail.get("price", "")))
 
 
-func _start_android_review() -> void:
-	if _android_review_active:
-		return
-	if not Engine.has_singleton("InappReviewPlugin"):
-		_request_review_bridge()
-		return
-	var node := _ensure_android_review()
-	if node == null:
-		_request_review_bridge()
-		return
-	_android_review_active = true
-	node.generate_review_info()
-	get_tree().create_timer(8.0).timeout.connect(func() -> void:
-		_android_review_active = false
-	, CONNECT_ONE_SHOT)
-
-
 func _ensure_android_review() -> InappReview:
 	if _inapp_review != null and is_instance_valid(_inapp_review):
 		return _inapp_review
@@ -565,15 +630,20 @@ func _on_android_review_info_generated() -> void:
 	if not _android_review_active or _inapp_review == null:
 		return
 	_inapp_review.launch_review_flow()
+	if _review != null:
+		_review.note_submitted()
 
 
 func _on_android_review_launched() -> void:
+	# Play finished the flow. That is not a "shown" signal, so do not also open the listing.
 	_android_review_active = false
+	if _review != null:
+		_review.note_finished()
 
 
 func _on_android_review_failed() -> void:
-	# A Play quota miss or a failed sheet is quiet. Do not open a browser.
 	_android_review_active = false
+	_fail_open_review(_review_token)
 
 
 func _store_message(message: String, fallback_key: String) -> String:
@@ -593,15 +663,3 @@ func _store_message(message: String, fallback_key: String) -> String:
 	return message
 
 
-func _request_review_bridge() -> void:
-	var jcw: Object = Engine.get_singleton("JavaClassWrapper")
-	var runtime: Object = Engine.get_singleton("AndroidRuntime")
-	if jcw == null or runtime == null:
-		return
-	var bridge: Variant = jcw.call("wrap", "com.godot.game.InAppReviewBridge")
-	if bridge == null:
-		return
-	var activity: Variant = runtime.call("getActivity")
-	if activity == null:
-		return
-	bridge.call("requestReview", activity)

@@ -1,5 +1,6 @@
 extends Control
-## "Enjoying Taptico?" — Yes opens Apple's review sheet; No opens a Web3Forms note.
+## "Enjoying Taptico?" — Yes asks for an in-app review and falls back to the store.
+## No opens a Web3Forms note.
 
 const FRAME_TEX := preload("res://assets/modules/paywall_frame.png")
 const CLOSE_TEX := preload("res://assets/modules/btn_close_x.png")
