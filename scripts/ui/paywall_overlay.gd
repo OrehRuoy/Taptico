@@ -398,7 +398,7 @@ func _on_busy_changed(is_busy: bool) -> void:
 func _lifetime_features() -> String:
 	var locked := 0
 	for i in ModuleRegistry.get_module_count():
-		if bool(ModuleRegistry.get_module(i).get("premium", false)):
+		if ModuleRegistry.is_premium(ModuleRegistry.get_module(i)):
 			locked += 1
 	return tr("PAYWALL_FEATURES") % locked
 

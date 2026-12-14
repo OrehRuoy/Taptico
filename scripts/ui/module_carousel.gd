@@ -577,11 +577,11 @@ func _show_module(index: int, track: bool = true) -> void:
 		_shown_scene_path = scene_path
 	_current_index = index
 	title_label.text = ModuleRegistry.display_name(mod)
-	if not unlocked and bool(mod.get("premium", false)):
+	if not unlocked and ModuleRegistry.is_premium(mod):
 		_begin_trial(module_id)
 	else:
 		_stop_trial_clock()
-		subtitle_label.text = tr("BADGE_FREE") if not bool(mod.get("premium", false)) else tr("BADGE_PREMIUM")
+		subtitle_label.text = tr("BADGE_FREE") if not ModuleRegistry.is_premium(mod) else tr("BADGE_PREMIUM")
 	hint_label.text = ModuleRegistry.display_hint(mod)
 	_fit_chrome_text()
 	hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

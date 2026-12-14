@@ -17,6 +17,21 @@ const WAV_ZIP_CLOSE := preload("res://assets/audio/zip_close.wav")
 const WAV_ZIP_OPEN := preload("res://assets/audio/zip_open.wav")
 const WAV_FOLD := preload("res://assets/audio/fold.wav")
 const WAV_RUB := preload("res://assets/audio/rub.wav")
+# Rotary Dial and Bubble Wrap: short CC0 Ogg clips (see assets/audio/SOUND_CREDITS.md).
+const OGG_BUBBLE_POPS := [
+	preload("res://assets/audio/bubble_pop_1.ogg"),
+	preload("res://assets/audio/bubble_pop_2.ogg"),
+	preload("res://assets/audio/bubble_pop_3.ogg"),
+	preload("res://assets/audio/bubble_pop_4.ogg"),
+	preload("res://assets/audio/bubble_pop_5.ogg"),
+]
+const OGG_DIAL_WIND := [
+	preload("res://assets/audio/dial_wind_1.ogg"),
+	preload("res://assets/audio/dial_wind_2.ogg"),
+	preload("res://assets/audio/dial_wind_3.ogg"),
+]
+const OGG_DIAL_RETURN := preload("res://assets/audio/dial_return.ogg")
+const OGG_DIAL_STOP := preload("res://assets/audio/dial_stop.ogg")
 
 var _pitch_effect: AudioEffectPitchShift
 var _lowpass_effect: AudioEffectLowPassFilter
@@ -24,6 +39,8 @@ var _streams: Dictionary = {}
 var _players: Array[AudioStreamPlayer] = []
 var _held: Dictionary = {}
 var _next: int = 0
+var _dial_return_player: AudioStreamPlayer
+var _last_pop: int = -1
 
 
 func _ready() -> void:
@@ -554,6 +571,53 @@ func play_fold(gain: float = 0.72) -> void:
 
 func play_rub(gain: float = 0.42) -> void:
 	_play_held("rub", 1.0, gain)
+
+
+func _play_stream(stream: AudioStream, pitch: float = 1.0, gain: float = 1.0) -> void:
+	if not AppSettings.sound_on or stream == null or _players.is_empty():
+		return
+	var p := _players[_next]
+	_next = (_next + 1) % _players.size()
+	p.stream = stream
+	p.pitch_scale = clampf(pitch, 0.7, 1.4)
+	p.volume_db = linear_to_db(clampf(AppSettings.sound_volume * gain, 0.0001, 1.0))
+	p.play()
+
+
+func play_bubble_pop(gain: float = 0.95) -> void:
+	# Never the same take twice in a row, plus a little pitch spread.
+	var i := randi() % OGG_BUBBLE_POPS.size()
+	if i == _last_pop:
+		i = (i + 1) % OGG_BUBBLE_POPS.size()
+	_last_pop = i
+	_play_stream(OGG_BUBBLE_POPS[i], randf_range(0.93, 1.08), gain)
+
+
+func play_dial_wind(gain: float = 0.6) -> void:
+	_play_stream(OGG_DIAL_WIND[randi() % OGG_DIAL_WIND.size()], randf_range(0.95, 1.05), gain)
+
+
+func play_dial_stop(gain: float = 0.8) -> void:
+	_play_stream(OGG_DIAL_STOP, randf_range(0.97, 1.03), gain)
+
+
+## The return whirr ends with the wheel at rest, so a short return starts late in the clip.
+func play_dial_return(seconds: float, gain: float = 0.85) -> void:
+	if not AppSettings.sound_on:
+		return
+	if _dial_return_player == null:
+		_dial_return_player = AudioStreamPlayer.new()
+		_dial_return_player.bus = AMBIENT_BUS
+		add_child(_dial_return_player)
+	_dial_return_player.stream = OGG_DIAL_RETURN
+	_dial_return_player.volume_db = linear_to_db(clampf(AppSettings.sound_volume * gain, 0.0001, 1.0))
+	var length := OGG_DIAL_RETURN.get_length()
+	_dial_return_player.play(clampf(length - seconds - 0.12, 0.0, maxf(length - 0.2, 0.0)))
+
+
+func stop_dial_return() -> void:
+	if _dial_return_player != null:
+		_dial_return_player.stop()
 
 
 func set_pitch_from_velocity(velocity: float, max_velocity: float = 1200.0) -> void:
