@@ -9,6 +9,7 @@ func _ready() -> void:
 	var d := DirAccess.open("user://")
 	if d and not d.dir_exists("keyed"):
 		d.make_dir("keyed")
+	_drop_old_cache()
 	_shader = Shader.new()
 	_shader.code = """shader_type canvas_item;
 render_mode unshaded, blend_mix;
@@ -36,6 +37,16 @@ void fragment() {
 """
 
 
+## 1.0.8 shrank some textures, so v4 cache files (old sizes) are never read again.
+func _drop_old_cache() -> void:
+	var k := DirAccess.open("user://keyed")
+	if k == null:
+		return
+	for f in k.get_files():
+		if f.begins_with("v4_"):
+			k.remove(f)
+
+
 func mat(cut_top: float = 0.0, cut_bottom: float = 0.0) -> ShaderMaterial:
 	if _shader == null:
 		_ready()
@@ -54,9 +65,9 @@ func tex(src: Texture2D, cut_top: float = 0.0, punch_c: Vector2 = Vector2.ZERO, 
 	var stamp := 0
 	if not src.resource_path.is_empty() and FileAccess.file_exists(src.resource_path):
 		stamp = int(FileAccess.get_modified_time(src.resource_path))
-	var key := "v4_%s_%d_%.3f_%.3f_%.1f_%.1f_%.1f_%d" % [src.resource_path, stamp, cut_top, cut_bottom, punch_c.x, punch_c.y, punch_r, max_edge]
+	var key := "v5_%s_%d_%.3f_%.3f_%.1f_%.1f_%.1f_%d" % [src.resource_path, stamp, cut_top, cut_bottom, punch_c.x, punch_c.y, punch_r, max_edge]
 	if key.find("res://") < 0:
-		key = "v4_rid_%s_%.3f_%.3f_%d" % [str(src.get_rid().get_id()), cut_top, cut_bottom, max_edge]
+		key = "v5_rid_%s_%.3f_%.3f_%d" % [str(src.get_rid().get_id()), cut_top, cut_bottom, max_edge]
 	if _mem.has(key):
 		return _mem[key]
 	var disk := "user://keyed/%s.bin" % _safe_name(key)

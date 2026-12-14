@@ -61,7 +61,7 @@ func _layout() -> void:
 	_body.position = c
 	_body.rotation = 0.0
 	var barrel_w: float = float(BODY_TEX.get_width()) * sc * (125.0 / 1024.0)
-	var click_sc: float = (barrel_w * 0.82) / CLICK_W
+	var click_sc: float = (barrel_w * 0.82) / (CLICK_W * _click_k())
 	_clicker.scale = Vector2(click_sc, click_sc * 0.46)
 	_clicker.rotation = 0.0
 	_clicker.offset = Vector2.ZERO
@@ -70,6 +70,13 @@ func _layout() -> void:
 		_tip.scale = Vector2(tip_sc, tip_sc)
 		_tip.rotation = 0.0
 	_place_ends()
+
+
+## CLICK_W / CLICK_H are measured on the original 768 px clicker art.
+func _click_k() -> float:
+	if _clicker == null or _clicker.texture == null:
+		return 1.0
+	return float(_clicker.texture.get_width()) / 768.0
 
 
 func _collar_y() -> float:
@@ -83,7 +90,7 @@ func _cut_bot_y() -> float:
 
 
 func _place_ends() -> void:
-	var vis_h: float = CLICK_H * _clicker.scale.y
+	var vis_h: float = CLICK_H * _click_k() * _clicker.scale.y
 	var stub: float = lerpf(20.0, 7.0, _click.position)
 	_clicker.position = Vector2(_body.position.x, _collar_y() - stub + vis_h * 0.5)
 	_clicker.rotation = 0.0
@@ -104,8 +111,8 @@ func _pen_hit(pos: Vector2) -> bool:
 	var body := Rect2(_body.position - Vector2(w, h) * 0.5, Vector2(w, h)).grow(18.0)
 	if body.has_point(pos):
 		return true
-	var vis_h: float = CLICK_H * _clicker.scale.y
-	var cw: float = CLICK_W * _clicker.scale.x
+	var vis_h: float = CLICK_H * _click_k() * _clicker.scale.y
+	var cw: float = CLICK_W * _click_k() * _clicker.scale.x
 	var top := Rect2(Vector2(_body.position.x - cw, _collar_y() - vis_h), Vector2(cw * 2.0, vis_h + 24.0))
 	return top.has_point(pos)
 

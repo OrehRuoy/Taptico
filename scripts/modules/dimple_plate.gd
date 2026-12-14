@@ -109,7 +109,7 @@ func _place_domes() -> void:
 			var i := row * COLS + col
 			var d := _domes[i]
 			var down: bool = _popped[i]
-			var content: float = DOWN_CONTENT if down else UP_CONTENT
+			var content: float = DOWN_CONTENT * float(DOWN_TEX.get_width()) / 1024.0 if down else UP_CONTENT * float(UP_TEX.get_width()) / 1024.0
 			d.scale = Vector2.ONE * ((HOLE_D * sc) / content)
 			d.offset = Vector2.ZERO
 			d.position = _plate.position + Vector2(

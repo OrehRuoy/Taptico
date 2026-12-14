@@ -104,7 +104,8 @@ func _make_balls() -> void:
 	_shadows.clear()
 	_ball_pos.clear()
 	_ball_vel.clear()
-	var sc := (BALL_R * 2.0) / PHOTO_BALL_D
+	var art_k := float(BALL_TEX.get_width()) / 1024.0
+	var sc := (BALL_R * 2.0) / (PHOTO_BALL_D * art_k)
 	var shadow_tex := _make_shadow_texture()
 	var shade_tex := ImageTexture.create_from_image(Image.create(8, 8, false, Image.FORMAT_RGBA8))
 	var shade_mat := ShaderMaterial.new()
@@ -123,14 +124,14 @@ func _make_balls() -> void:
 		Chroma.apply(sprite, BALL_TEX)
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		sprite.centered = true
-		sprite.offset = Vector2(512.0, 512.0) - PHOTO_BALL_C
+		sprite.offset = (Vector2(512.0, 512.0) - PHOTO_BALL_C) * art_k
 		sprite.scale = Vector2(sc, sc)
 		var shade := Sprite2D.new()
 		shade.texture = shade_tex
 		shade.material = shade_mat
 		shade.centered = true
 		# Slightly over the photo's soft edge so no unshaded rim peeks out.
-		shade.scale = Vector2.ONE * (PHOTO_BALL_D * 1.02 / float(shade_tex.get_width()))
+		shade.scale = Vector2.ONE * (PHOTO_BALL_D * art_k * 1.02 / float(shade_tex.get_width()))
 		sprite.add_child(shade)
 		balls_root.add_child(sprite)
 		_ball_spr.append(sprite)
