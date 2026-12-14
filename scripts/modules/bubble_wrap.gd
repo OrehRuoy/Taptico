@@ -1,27 +1,31 @@
 extends FidgetModule
 ## Bubble wrap sheet. Tap or drag to pop. Popped bubbles stay popped until Reset.
+## The honeycomb of bubbles fills the whole sheet; bubbles on the border are clipped by it.
 
-const COLS := 5
-const ROWS := 7
 const SHEET_TEX := preload("res://assets/modules/bubble_sheet.png")
-const UP_TEX := preload("res://assets/modules/bubble_up.png")
-const Rules := preload("res://scripts/core/fidget_rules.gd")
+const UP_TEX := [
+	preload("res://assets/modules/bubble_up.png"),
+	preload("res://assets/modules/bubble_up_2.png"),
+	preload("res://assets/modules/bubble_up_3.png"),
+]
 const POPPED_TEX := [
 	preload("res://assets/modules/bubble_popped_1.png"),
 	preload("res://assets/modules/bubble_popped_2.png"),
 	preload("res://assets/modules/bubble_popped_3.png"),
 ]
-## Sheet layout in bubble pitches (p): 5.9p wide, rows 0.87p apart, odd rows shifted half a pitch.
-const SHEET_W := 5.9
-const ROW_STEP := 0.87
-const BUBBLE_D := 0.88
+const Rules := preload("res://scripts/core/fidget_rules.gd")
+## Bubble pitch (centre to centre) in layout pixels: about five across a phone, capped on iPad.
+const PITCH_MIN := 52.0
+const PITCH_MAX := 76.0
 
-var _popped: Array[bool] = []
-var _sheet: Sprite2D
-var _bubbles: Array[Sprite2D] = []
+var _popped: Dictionary = {}
+var _holder: Control
+var _sheet: TextureRect
+var _sprites: Dictionary = {}
 var _reset: Button
-var _pitch: float = 40.0
-var _origin: Vector2 = Vector2.ZERO
+var _pitch: float = 64.0
+var _sheet_pos: Vector2 = Vector2.ZERO
+var _sheet_size: Vector2 = Vector2.ZERO
 var _dragging: bool = false
 
 
@@ -30,21 +34,17 @@ func _ready() -> void:
 	display_name = "Bubble Wrap"
 	is_premium = ModuleRegistry.is_premium(ModuleRegistry.get_module_by_id(module_id))
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	_sheet = Sprite2D.new()
+	_holder = Control.new()
+	_holder.clip_contents = true
+	_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_holder)
+	_sheet = TextureRect.new()
 	_sheet.texture = SHEET_TEX
-	_sheet.centered = false
+	_sheet.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_sheet.stretch_mode = TextureRect.STRETCH_SCALE
 	_sheet.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	add_child(_sheet)
-	_popped.resize(COLS * ROWS)
-	_popped.fill(false)
-	for i in COLS * ROWS:
-		var b := Sprite2D.new()
-		b.texture = UP_TEX
-		b.centered = true
-		b.z_index = 1
-		b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		add_child(b)
-		_bubbles.append(b)
+	_sheet.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_holder.add_child(_sheet)
 	_reset = Button.new()
 	_reset.text = tr("COMMON_RESET")
 	_reset.focus_mode = Control.FOCUS_NONE
@@ -58,20 +58,23 @@ func _ready() -> void:
 func _layout() -> void:
 	if size.x < 8.0 or size.y < 8.0:
 		return
-	var sheet_h_p := ROW_STEP * float(ROWS) + 0.6
-	_pitch = minf(size.x * 0.88 / SHEET_W, size.y * 0.66 / sheet_h_p)
-	var sw := SHEET_W * _pitch
-	var sh := sheet_h_p * _pitch
+	var w := size.x * 0.92
+	var h := size.y * 0.72
+	_pitch = clampf(w / 5.2, PITCH_MIN, PITCH_MAX)
 	var c := ReachSettings.play_center(size) + Vector2(0, -18.0)
-	_origin = c - Vector2(sw, sh) * 0.5
-	_sheet.position = _origin
-	_sheet.scale = Vector2(sw / float(SHEET_TEX.get_width()), sh / float(SHEET_TEX.get_height()))
-	for i in _bubbles.size():
-		_bubbles[i].position = _bubble_pos(i)
-		_bubbles[i].scale = Vector2.ONE * (BUBBLE_D * _pitch / float(UP_TEX.get_width()))
+	var top_left := c - Vector2(w, h) * 0.5
+	top_left.x = clampf(top_left.x, 0.0, maxf(size.x - w, 0.0))
+	top_left.y = maxf(top_left.y, 0.0)
+	_sheet_pos = top_left
+	_sheet_size = Vector2(w, h)
+	_holder.position = top_left
+	_holder.size = _sheet_size
+	_sheet.position = Vector2.ZERO
+	_sheet.size = _sheet_size
+	_place_bubbles()
 	var bw := 96.0
 	var bh := 36.0
-	_reset.position = Vector2(c.x - bw * 0.5, _origin.y + sh + 14.0)
+	_reset.position = Vector2(top_left.x + w * 0.5 - bw * 0.5, top_left.y + h + 14.0)
 	_reset.size = Vector2(bw, bh)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.18, 0.15, 0.10)
@@ -84,12 +87,42 @@ func _layout() -> void:
 	TextFit.fit_button(_reset, 14)
 
 
-func _bubble_pos(i: int) -> Vector2:
-	var row := i / COLS
-	var col := i % COLS
-	var x := 0.7 + float(col) + (0.5 if row % 2 == 1 else 0.0)
-	var y := 0.72 + float(row) * ROW_STEP
-	return _origin + Vector2(x, y) * _pitch
+func _place_bubbles() -> void:
+	var cells := Rules.bubble_cells(_sheet_size.x, _sheet_size.y, _pitch)
+	var wanted := {}
+	for cell in cells:
+		wanted[cell] = true
+	for cell in _sprites.keys():
+		if not wanted.has(cell):
+			(_sprites[cell] as Sprite2D).queue_free()
+			_sprites.erase(cell)
+	for cell in cells:
+		var s: Sprite2D = _sprites.get(cell)
+		if s == null:
+			s = Sprite2D.new()
+			s.centered = true
+			s.z_index = 1
+			s.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			_holder.add_child(s)
+			_sprites[cell] = s
+		s.position = Rules.bubble_center(cell, _sheet_size.x, _sheet_size.y, _pitch)
+		_style(cell, s)
+
+
+func _style(cell: Vector2i, s: Sprite2D) -> void:
+	var base := Rules.BUBBLE_FILL * _pitch / 256.0
+	if _popped.has(cell):
+		var look := Rules.bubble_popped_look(cell)
+		s.texture = POPPED_TEX[int(look.x)]
+		s.rotation = deg_to_rad(look.y)
+		s.flip_h = look.z > 0.5
+		s.scale = Vector2.ONE * base
+	else:
+		var look := Rules.bubble_look(cell)
+		s.texture = UP_TEX[int(look.x)]
+		s.rotation = deg_to_rad(look.z)
+		s.flip_h = false
+		s.scale = Vector2.ONE * base * look.y
 
 
 func on_activate() -> void:
@@ -119,29 +152,27 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _pop_at(pos: Vector2) -> void:
-	var best := -1
+	var local := pos - _sheet_pos
+	if local.x < 0.0 or local.y < 0.0 or local.x > _sheet_size.x or local.y > _sheet_size.y:
+		return
+	var best := Vector2i(2147483647, 0)
 	var best_d := _pitch * 0.5
-	for i in _bubbles.size():
-		var d := pos.distance_to(_bubbles[i].position)
+	for cell in _sprites.keys():
+		var d: float = local.distance_to((_sprites[cell] as Sprite2D).position)
 		if d < best_d:
 			best_d = d
-			best = i
-	if not Rules.bubble_pop(_popped, best):
+			best = cell
+	if best.x == 2147483647 or not Rules.bubble_pop_cell(_popped, best):
 		return
-	var b := _bubbles[best]
-	b.texture = POPPED_TEX[randi() % POPPED_TEX.size()]
-	b.rotation = randf() * TAU
-	b.flip_h = randf() < 0.5
+	_style(best, _sprites[best])
 	_pop_feel()
 
 
 func _reset_sheet() -> void:
-	if not Rules.bubble_reset(_popped):
+	if not Rules.bubble_reset_cells(_popped):
 		return
-	for b in _bubbles:
-		b.texture = UP_TEX
-		b.rotation = 0.0
-		b.flip_h = false
+	for cell in _sprites.keys():
+		_style(cell, _sprites[cell])
 	Haptics.heavy()
 	AudioFeel.play_fold(0.6)
 
