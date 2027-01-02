@@ -5,8 +5,6 @@ extends Node
 const PRODUCT_LIFETIME := "com.orehruoy.taptico.lifetime"
 const STORE_TIMEOUT_SEC := 45.0
 const FALLBACK_PRICE := "$4.99"
-const _ReviewFallback := preload("res://scripts/services/review_fallback.gd")
-
 signal purchase_started
 signal purchase_succeeded
 signal purchase_failed(message: String)
@@ -31,7 +29,6 @@ var _purchase_query_lock: bool = false
 var _ack_lock: bool = false
 var _inapp_review: InappReview = null
 var _android_review_active: bool = false
-var _review = null
 var _review_token: int = 0
 
 
@@ -97,6 +94,22 @@ func get_price_display() -> String:
 	return ""
 
 
+func retry_price_load() -> void:
+	if _busy:
+		return
+	if OS.get_name() == "iOS" and _plugin != null:
+		_plugin.call("initialize", PRODUCT_LIFETIME)
+		_refresh_price_from_plugin()
+		return
+	if Platform.is_android() and _billing != null:
+		if _billing.is_ready():
+			if not _billing_setup_running:
+				_billing_setup_running = true
+				_run_billing_setup()
+		else:
+			_billing.start_connection()
+
+
 func can_purchase() -> bool:
 	if _busy:
 		return false
@@ -150,26 +163,19 @@ func restore_purchases() -> void:
 
 
 func request_review() -> void:
-	if _review != null and str(_review.phase) == "waiting":
+	if not ReviewPrompt.should_request():
 		return
-	var flow := _ReviewFallback.new()
-	flow.platform_name = OS.get_name()
-	flow.plugin_ready = _review_plugin_ready()
-	_review = flow
-	_review_token += 1
-	var token := _review_token
-	var action := str(flow.begin())
-	if action == "store":
-		_open_store_review(str(flow.opened_url))
+	if _android_review_active:
 		return
-	if action != "native":
+	ReviewPrompt.mark_requested()
+	if not _review_plugin_ready():
 		if OS.has_feature("editor"):
-			print("[IAP] Apple’s in-app review sheet would open on iPhone.")
+			print("[IAP] The native review sheet would open on iPhone or Android.")
 		return
+	_review_token += 1
 	if not _dispatch_native_review():
-		_fail_open_review(token)
+		_android_review_active = false
 		return
-	_arm_review_timeout(token)
 
 
 func _review_plugin_ready() -> bool:
@@ -205,40 +211,12 @@ func _connect_ios_review_signals() -> void:
 
 
 func _on_ios_review_failed() -> void:
-	_fail_open_review(_review_token)
+	pass
 
 
 func _on_ios_review_requested() -> void:
-	if _review == null:
-		return
 	# StoreKit accepted the request. It does not say whether the sheet appeared.
-	_review.note_finished()
-
-
-func _arm_review_timeout(token: int) -> void:
-	var seconds := float(_ReviewFallback.TIMEOUT_SEC)
-	get_tree().create_timer(seconds).timeout.connect(func() -> void:
-		if token != _review_token or _review == null:
-			return
-		if str(_review.note_timeout()) == "store":
-			_android_review_active = false
-			_open_store_review(str(_review.opened_url))
-	, CONNECT_ONE_SHOT)
-
-
-func _fail_open_review(token: int) -> void:
-	if token != _review_token or _review == null:
-		return
-	_android_review_active = false
-	if str(_review.note_failure()) == "store":
-		_open_store_review(str(_review.opened_url))
-
-
-func _open_store_review(url: String) -> void:
-	if url.is_empty():
-		return
-	push_warning("In-app review did not complete; opening the store review page.")
-	OS.shell_open(url)
+	pass
 
 
 func _begin_op() -> void:
@@ -630,20 +608,15 @@ func _on_android_review_info_generated() -> void:
 	if not _android_review_active or _inapp_review == null:
 		return
 	_inapp_review.launch_review_flow()
-	if _review != null:
-		_review.note_submitted()
 
 
 func _on_android_review_launched() -> void:
-	# Play finished the flow. That is not a "shown" signal, so do not also open the listing.
+	# Play finished the flow. Do not open the store listing if the sheet was skipped.
 	_android_review_active = false
-	if _review != null:
-		_review.note_finished()
 
 
 func _on_android_review_failed() -> void:
 	_android_review_active = false
-	_fail_open_review(_review_token)
 
 
 func _store_message(message: String, fallback_key: String) -> String:

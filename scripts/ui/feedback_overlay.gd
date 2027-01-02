@@ -1,6 +1,5 @@
 extends Control
-## "Enjoying Taptico?" — Yes asks for an in-app review and falls back to the store.
-## No opens a Web3Forms note.
+## Settings feedback form. Same send path as the old Enjoying card's No form.
 
 const FRAME_TEX := preload("res://assets/modules/paywall_frame.png")
 const CLOSE_TEX := preload("res://assets/modules/btn_close_x.png")
@@ -10,17 +9,19 @@ const WEB3FORMS_URL := "https://api.web3forms.com/submit"
 const WEB3FORMS_KEY := "08be0cba-f088-4593-85d7-dff35e730241"
 const FALLBACK_EMAIL := "noreply@taptico.app"
 
-var _preview: bool = false
-var _page: String = "ask"
+## Tests set this to capture the payload instead of posting it.
+static var capture_only := false
+static var last_payload: Dictionary = {}
+
 var _busy: bool = false
 var _opened_at_ms: int = 0
+var _page: String = "form"
 
 var _shell: Control
 var _title: Label
 var _close: TextureButton
 var _scroll: ScrollContainer
 var _col: VBoxContainer
-var _ask_box: VBoxContainer
 var _form_box: VBoxContainer
 var _thanks_box: VBoxContainer
 var _thanks_lab: Label
@@ -29,15 +30,21 @@ var _email: LineEdit
 var _device_lab: Label
 var _status: Label
 var _send: Button
-var _no_btn: Button
 var _crash_check: CheckBox
 var _sent_crash_name: String = ""
 var _http: HTTPRequest
 
 
+func _review_prompt() -> Node:
+	var node := get_node_or_null("/root/ReviewPrompt")
+	if node:
+		return node
+	return get_tree().root.get_node("ReviewPrompt")
+
+
 func _ready() -> void:
 	hide()
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	z_index = 220
 	z_as_relative = false
@@ -49,16 +56,15 @@ func _ready() -> void:
 	resized.connect(_layout_card)
 
 
-func present(preview: bool = false) -> void:
-	_preview = preview
+func present() -> void:
 	_busy = false
-	_page = "ask"
+	_page = "form"
 	_status.text = ""
 	if _feedback:
 		_feedback.text = ""
 	if _email:
 		_email.text = ""
-	_device_lab.text = tr("ENJOY_DEVICE") % EnjoyPrompt.device_summary()
+	_device_lab.text = tr("ENJOY_DEVICE") % _review_prompt().device_summary()
 	_refresh_crash_checkbox()
 	_close.accessibility_name = tr("ENJOY_CLOSE")
 	_show_page()
@@ -66,7 +72,7 @@ func present(preview: bool = false) -> void:
 	move_to_front()
 	_opened_at_ms = Time.get_ticks_msec()
 	_layout_card()
-	_close.grab_focus()
+	_feedback.grab_focus()
 	await get_tree().process_frame
 	_layout_card()
 
@@ -74,7 +80,7 @@ func present(preview: bool = false) -> void:
 func _build() -> void:
 	var dim := ColorRect.new()
 	dim.name = "Dim"
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	dim.color = Color(0.0, 0.0, 0.0, 0.16)
 	dim.gui_input.connect(_on_dim)
 	add_child(dim)
@@ -126,27 +132,6 @@ func _build() -> void:
 	_col.size_flags_vertical = Control.SIZE_FILL
 	_scroll.add_child(_col)
 
-	_ask_box = VBoxContainer.new()
-	_ask_box.add_theme_constant_override("separation", 12)
-	_ask_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var ask_sub := _muted_label(tr("ENJOY_ASK_SUB"))
-	_ask_box.add_child(ask_sub)
-	var yes := Button.new()
-	_plate_button(yes, tr("ENJOY_YES"))
-	yes.pressed.connect(_on_yes)
-	_ask_box.add_child(yes)
-	_no_btn = Button.new()
-	_no_btn.text = tr("ENJOY_NO")
-	_ghost_button(_no_btn)
-	_no_btn.custom_minimum_size = Vector2(216, 44)
-	_no_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_no_btn.pressed.connect(_on_no)
-	var no_wrap := CenterContainer.new()
-	no_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	no_wrap.add_child(_no_btn)
-	_ask_box.add_child(no_wrap)
-	_col.add_child(_ask_box)
-
 	_form_box = VBoxContainer.new()
 	_form_box.add_theme_constant_override("separation", 8)
 	_form_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -194,7 +179,6 @@ func _build() -> void:
 	_send.custom_minimum_size = Vector2(0, 88)
 	_send.pressed.connect(_on_send)
 	_form_box.add_child(_send)
-	_form_box.hide()
 	_col.add_child(_form_box)
 
 	_thanks_box = VBoxContainer.new()
@@ -212,42 +196,14 @@ func _build() -> void:
 
 
 func _show_page() -> void:
-	_ask_box.visible = _page == "ask"
 	_form_box.visible = _page == "form"
 	_thanks_box.visible = _page == "thanks"
-	match _page:
-		"ask":
-			_title.text = tr("ENJOY_TITLE_ASK")
-		"form":
-			_title.text = tr("ENJOY_TITLE_FORM")
-		"thanks":
-			_title.text = tr("ENJOY_TITLE_THANKS")
+	if _page == "thanks":
+		_title.text = tr("ENJOY_TITLE_THANKS")
+	else:
+		_title.text = tr("ENJOY_TITLE_FORM")
 	_send.disabled = _busy
 	_layout_card()
-
-
-func _on_yes() -> void:
-	AudioFeel.play_tick(1.0)
-	if not _preview:
-		EnjoyPrompt.mark_completed()
-	if OS.has_feature("editor"):
-		_thanks_lab.text = "In a store build this opens the iOS or Google Play review sheet.\nThe store may hide it if you’ve already seen it recently."
-		_page = "thanks"
-		_show_page()
-		await get_tree().create_timer(2.2).timeout
-		if is_inside_tree():
-			hide()
-		return
-	hide()
-	IAPManager.request_review()
-
-
-func _on_no() -> void:
-	AudioFeel.play_tick(0.85)
-	_refresh_crash_checkbox()
-	_page = "form"
-	_show_page()
-	_feedback.grab_focus()
 
 
 func _on_send() -> void:
@@ -266,7 +222,7 @@ func _on_send() -> void:
 	_status.text = tr("ENJOY_SENDING")
 	_show_page()
 	var wants_reply := not mail.is_empty()
-	var snap := EnjoyPrompt.device_snapshot()
+	var snap: Dictionary = _review_prompt().device_snapshot()
 	var details := "\n\n---\nDevice: %s\nOS: %s %s\nApp: Taptico %s\nScreen: %s\nLocale: %s\nWants reply: %s" % [
 		str(snap.model), str(snap.os), str(snap.os_version), str(snap.app_version),
 		str(snap.screen), str(snap.locale), "yes" if wants_reply else "no (no email given)",
@@ -298,6 +254,13 @@ func _on_send() -> void:
 	}
 	if wants_reply:
 		payload["replyto"] = mail
+	last_payload = payload
+	if capture_only:
+		_busy = false
+		_thanks_lab.text = tr("ENJOY_THANKS_GOT_IT")
+		_page = "thanks"
+		_show_page()
+		return
 	var body := JSON.stringify(payload)
 	var err := _http.request(
 		WEB3FORMS_URL,
@@ -326,8 +289,6 @@ func _on_http_done(result: int, response_code: int, _headers: PackedStringArray,
 		_show_page()
 		return
 	_delete_sent_crash_file()
-	if not _preview:
-		EnjoyPrompt.mark_completed()
 	_thanks_lab.text = tr("ENJOY_THANKS_GOT_IT")
 	_page = "thanks"
 	_show_page()
@@ -340,12 +301,6 @@ func _on_close() -> void:
 	if _busy:
 		_http.cancel_request()
 		_busy = false
-	if _page == "form":
-		if not _preview:
-			EnjoyPrompt.mark_completed()
-	elif _page == "ask":
-		if not _preview:
-			EnjoyPrompt.snooze_today()
 	hide()
 
 
@@ -428,14 +383,19 @@ func _lock_width(control: Control, height: float) -> Control:
 
 
 func _layout_card() -> void:
-	if _shell == null or size.x < 8.0:
+	if _shell == null:
 		return
-	var bounds := size
+	var area := size
+	if area.x < 8.0 or area.y < 8.0:
+		area = get_viewport_rect().size
+	if area.x < 8.0:
+		return
+	var bounds := area
 	var origin := Vector2.ZERO
 	if Platform.is_android():
 		var safe := Platform.safe_margins(self)
 		origin = Vector2(safe.x, safe.y)
-		bounds = Vector2(maxf(8.0, size.x - safe.x - safe.z), maxf(8.0, size.y - safe.y - safe.w))
+		bounds = Vector2(maxf(8.0, area.x - safe.x - safe.z), maxf(8.0, area.y - safe.y - safe.w))
 	var pad := 16.0
 	var shell_w := minf(bounds.x - pad * 2.0, 392.0)
 	var shell_h := minf(bounds.y - pad * 2.0, 680.0)
@@ -475,9 +435,6 @@ func _layout_card() -> void:
 		bar.modulate.a = 0.0
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.custom_minimum_size.x = 0
-	if _no_btn:
-		_no_btn.custom_minimum_size.x = inner_w * 0.72
-		TextFit.fit_button(_no_btn, 16)
 	TextFit.fit(_title, 22)
 
 
@@ -525,24 +482,6 @@ func _plate_button(button: Button, caption: String) -> void:
 	lab.add_theme_constant_override("outline_size", 2)
 	lab.add_theme_font_size_override("font_size", 22)
 	button.add_child(lab)
-
-
-func _ghost_button(button: Button) -> void:
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.10, 0.10, 0.12, 0.88)
-	box.set_corner_radius_all(14)
-	box.border_width_left = 1
-	box.border_width_top = 1
-	box.border_width_right = 1
-	box.border_width_bottom = 1
-	box.border_color = Color(0.84, 0.70, 0.44, 0.45)
-	button.add_theme_stylebox_override("normal", box)
-	button.add_theme_stylebox_override("hover", box)
-	button.add_theme_stylebox_override("pressed", box)
-	button.add_theme_color_override("font_color", Color(0.90, 0.86, 0.76))
-	button.add_theme_font_size_override("font_size", 16)
-	button.focus_mode = Control.FOCUS_NONE
-	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
 func _style_field(edit: TextEdit) -> void:

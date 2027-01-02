@@ -24,6 +24,7 @@ var _opened_at_ms: int = 0
 var _close_x: TextureButton
 var _buy_plate: TextureRect
 var _buy_caption: Label
+var _onetime_label: Label
 var _status_is_loading: bool = false
 
 
@@ -133,7 +134,12 @@ func _style() -> void:
 		price_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		price_label.add_theme_font_size_override("font_size", 20)
 		price_label.add_theme_color_override("font_color", Color(0.96, 0.88, 0.62))
+	if status_label:
+		status_label.mouse_filter = Control.MOUSE_FILTER_STOP
+		if not status_label.gui_input.is_connected(_on_status_input):
+			status_label.gui_input.connect(_on_status_input)
 	_premium_cta(buy_button)
+	_ensure_onetime_label()
 	_ghost_button(restore_button)
 	close_button.hide()
 	close_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -191,7 +197,7 @@ func _premium_cta(button: Button) -> void:
 	_buy_caption.add_theme_constant_override("outline_size", 2)
 	_buy_caption.add_theme_font_size_override("font_size", 22)
 	_buy_caption.text = tr("PAYWALL_BUY")
-	TextFit.fit(_buy_caption, 22)
+	_fit_buy_caption()
 	if not button.button_down.is_connected(_on_buy_press_visual):
 		button.button_down.connect(_on_buy_press_visual)
 	if not button.button_up.is_connected(_on_buy_release_visual):
@@ -268,8 +274,9 @@ func _layout_sheet() -> void:
 		TextFit.fit(status_label, 12)
 	if message_label:
 		TextFit.fit(message_label, 18)
-	if _buy_caption:
-		TextFit.fit(_buy_caption, 22)
+	_fit_buy_caption()
+	if _onetime_label:
+		TextFit.fit(_onetime_label, 12, 0.75, -1.0, true)
 
 
 func show_paywall(module_name: String = "", trial_ended: bool = false) -> void:
@@ -284,6 +291,8 @@ func show_paywall(module_name: String = "", trial_ended: bool = false) -> void:
 		else:
 			features.text = _lifetime_features()
 		TextFit.fit(features, 13)
+	if not IAPManager.is_price_ready():
+		IAPManager.retry_price_load()
 	_refresh_price()
 	_refresh_owned()
 	z_index = 200
@@ -343,6 +352,10 @@ func _refresh_owned() -> void:
 		_buy_caption.visible = not owned
 	if price_label:
 		price_label.visible = not owned and not price_label.text.is_empty()
+	if _onetime_label:
+		_onetime_label.visible = not owned
+		_onetime_label.text = tr("PAYWALL_ONETIME")
+		TextFit.fit(_onetime_label, 12)
 	if message_label:
 		message_label.visible = owned
 		if owned:
@@ -409,6 +422,48 @@ func _set_status(text: String, loading: bool = false) -> void:
 		return
 	status_label.text = text
 	TextFit.fit(status_label, 12)
+
+
+func _fit_buy_caption() -> void:
+	if _buy_caption == null:
+		return
+	# The gold plate is narrower than the 216px button, so fit the caption to the oval.
+	var width := 168.0
+	if buy_button != null and buy_button.size.x > 8.0:
+		width = minf(168.0, buy_button.size.x * 0.76)
+	TextFit.fit(_buy_caption, 22, 0.58, width, true)
+
+
+func _ensure_onetime_label() -> void:
+	if has_node("Panel/VBox/OneTimeLabel"):
+		_onetime_label = $Panel/VBox/OneTimeLabel
+	else:
+		_onetime_label = Label.new()
+		_onetime_label.name = "OneTimeLabel"
+		var vbox: VBoxContainer = $Panel/VBox
+		vbox.add_child(_onetime_label)
+		var buy_i := buy_button.get_index()
+		vbox.move_child(_onetime_label, buy_i + 1)
+	_onetime_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_onetime_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_onetime_label.add_theme_font_size_override("font_size", 12)
+	_onetime_label.add_theme_color_override("font_color", Color(0.82, 0.84, 0.86))
+	_onetime_label.text = tr("PAYWALL_ONETIME")
+	TextFit.fit(_onetime_label, 12)
+
+
+func _on_status_input(event: InputEvent) -> void:
+	var tapped := false
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		tapped = true
+	elif event is InputEventScreenTouch and event.pressed:
+		tapped = true
+	if not tapped:
+		return
+	if IAPManager.is_price_ready() or IAPManager.is_busy():
+		return
+	IAPManager.retry_price_load()
+	_refresh_price()
 
 
 func _on_buy() -> void:

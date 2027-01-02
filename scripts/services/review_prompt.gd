@@ -1,12 +1,14 @@
 extends Node
-## Unique calendar-day tracking for the "Enjoying Taptico?" prompt.
+## Unique calendar-day tracking for the native review prompt.
+## Asks the OS at most once per app version, on the 3rd unique day of use.
 
-const SAVE_PATH := "user://enjoy.cfg"
+const STATE_PATH := "user://review_state.cfg"
+const LOG_PATH := "user://review_log.cfg"
+const LEGACY_PATH := "user://enjoy.cfg"
 const NEED_DAYS := 3
 
 var unique_days: PackedStringArray = PackedStringArray()
-var completed: bool = false
-var snoozed_date: String = ""
+var requested_version: String = ""
 
 
 func _ready() -> void:
@@ -24,52 +26,30 @@ func today_stamp() -> String:
 	return "%04d-%02d-%02d" % [int(d.year), int(d.month), int(d.day)]
 
 
+func app_version() -> String:
+	return str(ProjectSettings.get_setting("application/config/version", "1.0.0"))
+
+
 func record_open_today() -> void:
 	var t := today_stamp()
 	if unique_days.has(t):
 		return
 	unique_days.append(t)
-	_save()
+	_save_state()
 
 
-func should_show() -> bool:
-	if completed:
-		return false
+func should_request() -> bool:
 	if unique_days.size() < NEED_DAYS:
 		return false
-	if snoozed_date == today_stamp():
+	if requested_version == app_version():
 		return false
 	return true
 
 
-func mark_completed() -> void:
-	completed = true
-	snoozed_date = ""
-	_save()
-
-
-func snooze_today() -> void:
-	snoozed_date = today_stamp()
-	_save()
-
-
-func reset_for_debug() -> void:
-	unique_days = PackedStringArray()
-	completed = false
-	snoozed_date = ""
-	_save()
-	record_open_today()
-
-
-func simulate_third_day() -> void:
-	unique_days = PackedStringArray(["1970-01-01", "1970-01-02", today_stamp()])
-	completed = false
-	snoozed_date = ""
-	_save()
-
-
-func debug_tools_enabled() -> bool:
-	return OS.has_feature("editor") or OS.is_debug_build()
+func mark_requested() -> void:
+	requested_version = app_version()
+	_save_state()
+	_write_log_line()
 
 
 func device_snapshot() -> Dictionary:
@@ -77,7 +57,7 @@ func device_snapshot() -> Dictionary:
 	var win := DisplayServer.window_get_size()
 	var godot: Dictionary = Engine.get_version_info()
 	return {
-		"app_version": str(ProjectSettings.get_setting("application/config/version", "1.0.0")),
+		"app_version": app_version(),
 		"os": OS.get_name(),
 		"os_version": OS.get_version(),
 		"model": OS.get_model_name(),
@@ -100,11 +80,19 @@ func device_summary() -> String:
 
 func _load() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) != OK:
+	if cfg.load(STATE_PATH) == OK:
+		requested_version = str(cfg.get_value("review", "requested_version", ""))
+		_read_days(cfg.get_value("review", "days", PackedStringArray()))
 		return
-	completed = bool(cfg.get_value("enjoy", "completed", false))
-	snoozed_date = str(cfg.get_value("enjoy", "snoozed", ""))
-	var raw: Variant = cfg.get_value("enjoy", "days", PackedStringArray())
+	# Keep the unique-day count from the old Enjoying card, but do not treat a
+	# completed card as a review request for this version.
+	var legacy := ConfigFile.new()
+	if legacy.load(LEGACY_PATH) != OK:
+		return
+	_read_days(legacy.get_value("enjoy", "days", PackedStringArray()))
+
+
+func _read_days(raw: Variant) -> void:
 	unique_days = PackedStringArray()
 	if raw is PackedStringArray:
 		unique_days = raw
@@ -120,10 +108,17 @@ func _load() -> void:
 				unique_days.append(s)
 
 
-func _save() -> void:
+func _save_state() -> void:
 	var cfg := ConfigFile.new()
-	cfg.load(SAVE_PATH)
-	cfg.set_value("enjoy", "completed", completed)
-	cfg.set_value("enjoy", "snoozed", snoozed_date)
-	cfg.set_value("enjoy", "days", unique_days)
-	cfg.save(SAVE_PATH)
+	cfg.load(STATE_PATH)
+	cfg.set_value("review", "requested_version", requested_version)
+	cfg.set_value("review", "days", unique_days)
+	cfg.save(STATE_PATH)
+
+
+func _write_log_line() -> void:
+	var file := FileAccess.open(LOG_PATH, FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_line("%s %s" % [today_stamp(), app_version()])
+	file.close()

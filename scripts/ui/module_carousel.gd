@@ -5,6 +5,7 @@ const MUTED := Color(0.70, 0.73, 0.76)
 const INK := Color(0.07, 0.07, 0.08)
 const SWIPE_PX := 64.0
 const _NUDGE_SHEET := preload("res://scripts/ui/unlock_nudge_sheet.gd")
+const _FEEDBACK_OVERLAY := preload("res://scripts/ui/feedback_overlay.gd")
 
 var _icon_size := 58.0
 
@@ -19,7 +20,6 @@ var _icon_size := 58.0
 @onready var nav_bar: ScrollContainer = $NavBar
 @onready var chip_row: HBoxContainer = $NavBar/ChipRow
 @onready var paywall: Control = $Paywall
-@onready var enjoy_overlay: Control = $Enjoy
 @onready var stage: Panel = $Stage
 
 var _current_index: int = 0
@@ -36,6 +36,7 @@ var _nav_scroll0 := 0
 var _analytics_id: String = ""
 var _play_started_ms: int = 0
 var _nudge_sheet: Control
+var _feedback_overlay: Control
 var _nudge_pending: bool = false
 var _nudge_wait: Timer
 var _trial_id: String = ""
@@ -56,17 +57,13 @@ func _ready() -> void:
 	_build_nav()
 	unlock_button.pressed.connect(_on_unlock_pressed)
 	settings_button.pressed.connect(_on_settings_pressed)
-	if settings_overlay.has_signal("preview_enjoy_requested"):
-		settings_overlay.preview_enjoy_requested.connect(_on_preview_enjoy)
-	if settings_overlay.has_signal("simulate_enjoy_requested"):
-		settings_overlay.simulate_enjoy_requested.connect(_on_simulate_enjoy)
+	if settings_overlay.has_signal("feedback_requested"):
+		settings_overlay.feedback_requested.connect(_on_feedback_requested)
 	title_band.gui_input.connect(_on_chrome_swipe)
 	resized.connect(_layout_chrome)
 	get_viewport().size_changed.connect(_layout_chrome)
 	paywall.z_index = 200
 	paywall.z_as_relative = false
-	enjoy_overlay.z_index = 220
-	enjoy_overlay.z_as_relative = false
 	EntitlementStore.entitlements_changed.connect(_refresh_lock_state)
 	DeviceService.desk_stand_changed.connect(_on_desk_stand)
 	_layout_chrome()
@@ -79,6 +76,8 @@ func _ready() -> void:
 	_nudge_sheet = _NUDGE_SHEET.new()
 	add_child(_nudge_sheet)
 	_nudge_sheet.connect("see_unlock", _on_nudge_unlock)
+	_feedback_overlay = _FEEDBACK_OVERLAY.new()
+	add_child(_feedback_overlay)
 	_nudge_wait = Timer.new()
 	_nudge_wait.one_shot = true
 	_nudge_wait.wait_time = 0.6
@@ -88,8 +87,9 @@ func _ready() -> void:
 	paywall.visibility_changed.connect(_try_nudge)
 	paywall.visibility_changed.connect(_on_paywall_visibility)
 	settings_overlay.visibility_changed.connect(_try_nudge)
-	enjoy_overlay.visibility_changed.connect(_try_nudge)
-	call_deferred("_maybe_show_enjoy")
+	_nudge_sheet.visibility_changed.connect(_try_nudge)
+	_feedback_overlay.visibility_changed.connect(_try_nudge)
+	call_deferred("_maybe_request_review")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -97,16 +97,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.keycode == KEY_F9:
 		_on_reset_pressed()
-	if not EnjoyPrompt.debug_tools_enabled():
-		return
-	if event.keycode == KEY_F10:
-		_on_preview_enjoy()
-	elif event.keycode == KEY_F11:
-		EnjoyPrompt.reset_for_debug()
-		print("[Enjoy] Tracking reset. Unique days start at 1 (today).")
-	elif event.keycode == KEY_F12:
-		EnjoyPrompt.simulate_third_day()
-		_on_simulate_enjoy()
 
 
 func _style_chrome() -> void:
@@ -378,7 +368,7 @@ func _build_nav() -> void:
 
 
 func _on_nav_input(event: InputEvent) -> void:
-	if paywall.visible or settings_overlay.visible or enjoy_overlay.visible:
+	if _blocking_overlay_visible():
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var button := event as InputEventMouseButton
@@ -430,7 +420,7 @@ func _style_nav_button(button: TextureButton, active: bool, locked: bool) -> voi
 
 
 func _on_chrome_swipe(event: InputEvent) -> void:
-	if paywall.visible or settings_overlay.visible or enjoy_overlay.visible:
+	if _blocking_overlay_visible():
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
@@ -470,9 +460,7 @@ func _process(delta: float) -> void:
 
 
 func _trial_clock_running() -> bool:
-	if paywall.visible or settings_overlay.visible or enjoy_overlay.visible:
-		return false
-	if _nudge_sheet and _nudge_sheet.visible:
+	if _blocking_overlay_visible():
 		return false
 	return true
 
@@ -624,7 +612,7 @@ func _try_nudge() -> void:
 		if _nudge_wait:
 			_nudge_wait.start()
 		return
-	if paywall.visible or settings_overlay.visible or enjoy_overlay.visible or _nudge_sheet.visible:
+	if _blocking_overlay_visible() or DeviceService.desk_stand_active:
 		return
 	_nudge_pending = false
 	_nudge_sheet.present()
@@ -637,8 +625,8 @@ func _on_nudge_unlock() -> void:
 
 func _on_android_back() -> void:
 	get_viewport().set_input_as_handled()
-	if enjoy_overlay != null and enjoy_overlay.visible:
-		enjoy_overlay._on_close()
+	if _feedback_overlay != null and _feedback_overlay.visible:
+		_feedback_overlay._on_close()
 		return
 	if _nudge_sheet != null and _nudge_sheet.visible:
 		_nudge_sheet._close()
@@ -667,8 +655,7 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		if not _analytics_id.is_empty():
 			_play_started_ms = Time.get_ticks_msec()
-		if EnjoyPrompt.should_show():
-			_maybe_show_enjoy()
+		_maybe_request_review()
 
 
 func _update_nav_styles() -> void:
@@ -722,45 +709,40 @@ func _present_paywall(module_name: String = "", trial_ended: bool = false) -> vo
 func _on_unlock_pressed() -> void:
 	if settings_overlay.visible:
 		settings_overlay.hide_settings()
-	if enjoy_overlay.visible:
-		enjoy_overlay.hide()
+	if _feedback_overlay != null and _feedback_overlay.visible:
+		_feedback_overlay.hide()
 	_present_paywall()
 
 
 func _on_settings_pressed() -> void:
 	if paywall.visible:
 		paywall.hide()
-	if enjoy_overlay.visible:
-		enjoy_overlay.hide()
+	if _feedback_overlay != null and _feedback_overlay.visible:
+		_feedback_overlay.hide()
 	settings_overlay.show_settings()
 
 
-func _on_preview_enjoy() -> void:
+func _on_feedback_requested() -> void:
 	if paywall.visible:
 		paywall.hide()
 	if settings_overlay.visible:
 		settings_overlay.hide_settings()
-	enjoy_overlay.present(true)
+	if _nudge_sheet != null and _nudge_sheet.visible:
+		_nudge_sheet.hide()
+	if _feedback_overlay:
+		_feedback_overlay.present()
 
 
-func _on_simulate_enjoy() -> void:
-	if paywall.visible:
-		paywall.hide()
-	if settings_overlay.visible:
-		settings_overlay.hide_settings()
-	enjoy_overlay.present(false)
-
-
-func _maybe_show_enjoy() -> void:
+func _maybe_request_review() -> void:
 	await get_tree().create_timer(1.8).timeout
 	if not is_inside_tree():
 		return
-	if paywall.visible or settings_overlay.visible or enjoy_overlay.visible or (_nudge_sheet and _nudge_sheet.visible):
+	if _blocking_overlay_visible():
 		return
 	if DeviceService.desk_stand_active:
 		return
-	if EnjoyPrompt.should_show():
-		enjoy_overlay.present()
+	if ReviewPrompt.should_request():
+		IAPManager.request_review()
 
 
 func _on_reset_pressed() -> void:
@@ -776,6 +758,16 @@ func _refresh_lock_state() -> void:
 	_show_module(_current_index, false)
 
 
+func _blocking_overlay_visible() -> bool:
+	if paywall.visible or settings_overlay.visible:
+		return true
+	if _nudge_sheet != null and _nudge_sheet.visible:
+		return true
+	if _feedback_overlay != null and _feedback_overlay.visible:
+		return true
+	return false
+
+
 func _on_desk_stand(active: bool) -> void:
 	$Header.visible = not active
 	$HeaderBar.visible = not active
@@ -787,5 +779,5 @@ func _on_desk_stand(active: bool) -> void:
 	settings_button.visible = not active
 	if settings_overlay.visible:
 		settings_overlay.hide_settings()
-	if enjoy_overlay.visible:
-		enjoy_overlay.hide()
+	if _feedback_overlay != null and _feedback_overlay.visible:
+		_feedback_overlay.hide()

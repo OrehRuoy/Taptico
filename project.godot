@@ -12,7 +12,7 @@ config_version=5
 
 config/name="Taptico"
 config/description="Haptic Fidget & Focus Tool"
-config/version="1.0.8"
+config/version="1.0.9"
 config/quit_on_go_back=false
 run/main_scene="res://scenes/main/Main.tscn"
 config/features=PackedStringArray("4.6", "Mobile")
@@ -39,7 +39,7 @@ AudioFeel="*res://scripts/services/audio_feel.gd"
 EntitlementStore="*res://scripts/services/entitlement_store.gd"
 ReachSettings="*res://scripts/services/reach_settings.gd"
 ModuleRegistry="*res://scripts/services/module_registry.gd"
-EnjoyPrompt="*res://scripts/services/enjoy_prompt.gd"
+ReviewPrompt="*res://scripts/services/review_prompt.gd"
 UnlockNudge="*res://scripts/services/unlock_nudge.gd"
 
 [internationalization]

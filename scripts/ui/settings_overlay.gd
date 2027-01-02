@@ -1,8 +1,7 @@
 extends Control
 ## Sound, haptics, tilt/shake, and one-hand reach.
 
-signal preview_enjoy_requested
-signal simulate_enjoy_requested
+signal feedback_requested
 
 const _ReviewFallback := preload("res://scripts/services/review_fallback.gd")
 
@@ -25,6 +24,7 @@ var _title: TextureRect
 var _title_label: Label
 var _hint_lab: Label
 var _rate_btn: Button
+var _feedback_btn: Button
 var _more_btn: Button
 var _close: TextureButton
 var _scroll: ScrollContainer
@@ -223,6 +223,16 @@ func _build() -> void:
 	_style_toggle(_rate_btn)
 	_col.add_child(_rate_btn)
 
+	_feedback_btn = Button.new()
+	_feedback_btn.text = tr("SETTINGS_FEEDBACK")
+	_feedback_btn.custom_minimum_size = Vector2(0, 50)
+	_feedback_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_feedback_btn.focus_mode = Control.FOCUS_ACCESSIBILITY
+	_feedback_btn.accessibility_name = _feedback_btn.text
+	_feedback_btn.pressed.connect(_on_feedback)
+	_style_toggle(_feedback_btn)
+	_col.add_child(_feedback_btn)
+
 	_more_btn = Button.new()
 	_more_btn.text = tr("SETTINGS_MORE_BY")
 	_more_btn.custom_minimum_size = Vector2(0, 50)
@@ -232,37 +242,6 @@ func _build() -> void:
 	_more_btn.pressed.connect(_on_more_by)
 	_style_toggle(_more_btn)
 	_col.add_child(_more_btn)
-
-	if EnjoyPrompt.debug_tools_enabled():
-		_col.add_child(_section_label("Debug"))
-		var preview := Button.new()
-		preview.text = "Preview enjoy prompt"
-		preview.custom_minimum_size = Vector2(0, 40)
-		preview.focus_mode = Control.FOCUS_NONE
-		preview.pressed.connect(_on_preview_enjoy)
-		_style_gold(preview)
-		_col.add_child(preview)
-		var simulate := Button.new()
-		simulate.text = "Simulate 3rd login day"
-		simulate.custom_minimum_size = Vector2(0, 40)
-		simulate.focus_mode = Control.FOCUS_NONE
-		simulate.pressed.connect(_on_simulate_enjoy)
-		_style_toggle(simulate)
-		_col.add_child(simulate)
-		var reset_enjoy := Button.new()
-		reset_enjoy.text = "Reset enjoy tracking"
-		reset_enjoy.custom_minimum_size = Vector2(0, 40)
-		reset_enjoy.focus_mode = Control.FOCUS_NONE
-		reset_enjoy.pressed.connect(_on_reset_enjoy)
-		_style_toggle(reset_enjoy)
-		_col.add_child(reset_enjoy)
-		var debug_hint := Label.new()
-		debug_hint.text = "Godot: F10 preview · F11 reset days · F12 simulate 3rd day · F9 reset unlock. Debug iOS builds show these buttons too."
-		debug_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		debug_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		debug_hint.add_theme_font_size_override("font_size", 11)
-		debug_hint.add_theme_color_override("font_color", Color(0.70, 0.72, 0.74))
-		_col.add_child(debug_hint)
 
 	_refresh()
 	_layout_card()
@@ -395,6 +374,8 @@ func _layout_card() -> void:
 		TextFit.fit(_hint_lab, 12)
 	if _rate_btn:
 		TextFit.fit_button(_rate_btn, 16, 0.7, true)
+	if _feedback_btn:
+		TextFit.fit_button(_feedback_btn, 16, 0.7, true)
 	if _more_btn:
 		TextFit.fit_button(_more_btn, 16, 0.7, true)
 	TextFit.fit(_vol_lab, 14)
@@ -530,20 +511,9 @@ func hide_settings() -> void:
 	hide()
 
 
-func _on_preview_enjoy() -> void:
+func _on_feedback() -> void:
 	hide_settings()
-	preview_enjoy_requested.emit()
-
-
-func _on_simulate_enjoy() -> void:
-	EnjoyPrompt.simulate_third_day()
-	hide_settings()
-	simulate_enjoy_requested.emit()
-
-
-func _on_reset_enjoy() -> void:
-	EnjoyPrompt.reset_for_debug()
-	AudioFeel.play_tick(0.8)
+	feedback_requested.emit()
 
 
 func _on_rate() -> void:

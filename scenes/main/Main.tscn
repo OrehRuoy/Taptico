@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3 uid="uid://main_scene"]
+[gd_scene load_steps=10 format=3 uid="uid://main_scene"]
 
 [ext_resource type="Script" path="res://scripts/ui/module_carousel.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/ui/paywall_overlay.gd" id="2"]
@@ -10,7 +10,6 @@
 [ext_resource type="Texture2D" path="res://assets/modules/icon_settings_gear.png" id="10"]
 [ext_resource type="Texture2D" path="res://assets/modules/btn_premium.png" id="11"]
 [ext_resource type="Script" path="res://scripts/ui/settings_overlay.gd" id="13"]
-[ext_resource type="Script" path="res://scripts/ui/enjoy_overlay.gd" id="14"]
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -265,7 +264,7 @@ mouse_filter = 2
 [node name="Headline" type="Label" parent="Paywall/Panel/VBox"]
 visible = false
 layout_mode = 2
-text = "Taptico Premium"
+text = "Lifetime Unlock"
 horizontal_alignment = 1
 autowrap_mode = 3
 theme_override_colors/font_color = Color(0.96, 0.86, 0.58, 1)
@@ -343,15 +342,4 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 0
 script = ExtResource("13")
-
-[node name="Enjoy" type="Control" parent="."]
-visible = false
-z_index = 220
-z_as_relative = false
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-mouse_filter = 0
-script = ExtResource("14")
 
