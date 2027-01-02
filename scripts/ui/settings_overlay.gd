@@ -130,7 +130,7 @@ func _build() -> void:
 	_shell.add_child(_scroll)
 
 	_col = VBoxContainer.new()
-	_col.add_theme_constant_override("separation", 11)
+	_col.add_theme_constant_override("separation", 8)
 	_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(_col)
 
@@ -186,29 +186,26 @@ func _build() -> void:
 		_col.add_child(_android_haptic_hint)
 
 	_vol_lab = _section_label(tr("SETTINGS_VOLUME") % int(round(AppSettings.sound_volume * 100.0)))
-	_col.add_child(_vol_lab)
 	_vol = _make_slider()
 	_vol.value_changed.connect(func(v: float) -> void: AppSettings.set_sound_volume(v / 100.0))
-	_col.add_child(_vol)
+	_col.add_child(_slider_group(_vol_lab, _vol))
 
 	_haptic_lab = _section_label(tr("SETTINGS_HAPTICS") % _level_text(AppSettings.haptic_label()))
-	_col.add_child(_haptic_lab)
 	_haptic = _make_slider()
 	_haptic.value_changed.connect(func(v: float) -> void: AppSettings.set_haptic_strength(v / 100.0))
-	_col.add_child(_haptic)
+	_col.add_child(_slider_group(_haptic_lab, _haptic))
 
 	_shake_lab = _section_label(tr("SETTINGS_SHAKE") % _level_text(AppSettings.shake_label()))
-	_col.add_child(_shake_lab)
 	_shake = _make_slider()
 	_shake.value_changed.connect(func(v: float) -> void: AppSettings.set_shake_strength(v / 100.0))
-	_col.add_child(_shake)
+	_col.add_child(_slider_group(_shake_lab, _shake))
 
 	var hint := Label.new()
 	hint.text = tr("SETTINGS_HINT")
 	_hint_lab = hint
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_font_size_override("font_size", 11)
 	hint.add_theme_color_override("font_color", Color(0.78, 0.80, 0.82))
 	_col.add_child(hint)
 
@@ -242,6 +239,10 @@ func _build() -> void:
 	_more_btn.pressed.connect(_on_more_by)
 	_style_toggle(_more_btn)
 	_col.add_child(_more_btn)
+	var bottom_pad := Control.new()
+	bottom_pad.custom_minimum_size = Vector2(0, 10)
+	bottom_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_col.add_child(bottom_pad)
 
 	_refresh()
 	_layout_card()
@@ -266,6 +267,19 @@ func _section_label(text: String) -> Label:
 	lab.add_theme_font_size_override("font_size", 14)
 	lab.add_theme_color_override("font_color", Color(0.90, 0.82, 0.58))
 	return lab
+
+
+func _slider_group(label: Label, slider: HSlider) -> VBoxContainer:
+	var group := VBoxContainer.new()
+	group.add_theme_constant_override("separation", 4)
+	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	group.add_child(label)
+	group.add_child(slider)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 4)
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	group.add_child(gap)
+	return group
 
 
 func _make_slider() -> HSlider:
@@ -338,26 +352,26 @@ func _layout_card() -> void:
 		var safe := Platform.safe_margins(self)
 		origin = Vector2(safe.x, safe.y)
 		bounds = Vector2(maxf(8.0, size.x - safe.x - safe.z), maxf(8.0, size.y - safe.y - safe.w))
-	var pad := 16.0
+	var pad := 12.0
 	var shell_w := minf(bounds.x - pad * 2.0, 392.0)
-	var shell_h := minf(bounds.y - pad * 2.0, 640.0)
+	var shell_h := minf(bounds.y - pad * 2.0, 660.0)
 	var ix := shell_w * 0.135
 	var iy_t := shell_h * 0.11
-	var iy_b := shell_h * 0.10
+	var iy_b := shell_h * 0.12
 	var inner_w := shell_w - ix * 2.0
 	var inner_h := shell_h - iy_t - iy_b
 	var header_h := 58.0
 	var close_s := 32.0
 	_col.custom_minimum_size = Vector2(inner_w - 6.0, 0.0)
-	var content_h := _col.get_combined_minimum_size().y + 10.0
-	var body_h := minf(content_h, inner_h - header_h - 8.0)
-	var needed_h := iy_t + header_h + 8.0 + body_h + iy_b
+	var content_h := _col.get_combined_minimum_size().y + 12.0
+	var body_h := minf(content_h, inner_h - header_h - 14.0)
+	var needed_h := iy_t + header_h + 12.0 + body_h + iy_b
 	shell_h = minf(needed_h, bounds.y - pad * 2.0)
 	iy_t = shell_h * 0.11
-	iy_b = shell_h * 0.10
+	iy_b = shell_h * 0.12
 	inner_w = shell_w - ix * 2.0
 	inner_h = shell_h - iy_t - iy_b
-	body_h = minf(content_h, inner_h - header_h - 8.0)
+	body_h = minf(content_h, inner_h - header_h - 14.0)
 	_shell.size = Vector2(shell_w, shell_h)
 	_shell.position = origin + (bounds - _shell.size) * 0.5
 	_title.position = Vector2(ix, iy_t + 2.0)
@@ -391,7 +405,7 @@ func _layout_card() -> void:
 		TextFit.fit(_android_haptic_hint, 12)
 	_close.position = Vector2(ix + inner_w - close_s - 2.0, iy_t + 6.0)
 	_close.size = Vector2(close_s, close_s)
-	_scroll.position = Vector2(ix + 4.0, iy_t + header_h + 6.0)
+	_scroll.position = Vector2(ix + 4.0, iy_t + header_h + 10.0)
 	_scroll.size = Vector2(inner_w - 8.0, body_h)
 	var bar := _scroll.get_v_scroll_bar()
 	if bar:

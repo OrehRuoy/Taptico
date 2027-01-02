@@ -111,9 +111,15 @@ func _layout_card() -> void:
 		origin = Vector2(safe.x, safe.y)
 		area = Vector2(maxf(8.0, area.x - safe.x - safe.z), maxf(8.0, area.y - safe.y - safe.w))
 	var card_w := minf(320.0, area.x - 36.0)
+	var inner_w := maxf(8.0, card_w - 36.0)
+	if _title:
+		_title.custom_minimum_size = Vector2(inner_w, 0.0)
+	if _body:
+		_body.custom_minimum_size = Vector2(inner_w, 0.0)
 	_card.custom_minimum_size = Vector2(card_w, 0.0)
-	var card_h := minf(_card.get_combined_minimum_size().y, area.y - 48.0)
-	card_h = maxf(card_h, 180.0)
+	_card.size = Vector2(card_w, 0.0)
+	var card_h := _card.get_combined_minimum_size().y
+	card_h = minf(card_h, area.y - 48.0)
 	_card.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_card.position = origin + (area - Vector2(card_w, card_h)) * 0.5
 	_card.size = Vector2(card_w, card_h)

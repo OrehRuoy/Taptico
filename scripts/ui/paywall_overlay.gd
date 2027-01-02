@@ -166,7 +166,7 @@ func _premium_cta(button: Button) -> void:
 	button.flat = true
 	button.focus_mode = Control.FOCUS_NONE
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.custom_minimum_size = Vector2(216, 108)
+	button.custom_minimum_size = Vector2(236, 100)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	button.clip_contents = false
 	if button.has_node("Plate"):
@@ -179,7 +179,7 @@ func _premium_cta(button: Button) -> void:
 	Chroma.apply(_buy_plate, PLATE_TEX)
 	_buy_plate.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_buy_plate.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_buy_plate.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_buy_plate.stretch_mode = TextureRect.STRETCH_SCALE
 	_buy_plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_buy_plate.z_index = 0
 	if button.has_node("Caption"):
@@ -225,7 +225,7 @@ func _ghost_button(button: Button) -> void:
 	button.add_theme_color_override("font_color", Color(0.90, 0.86, 0.76))
 	button.add_theme_color_override("font_disabled_color", Color(0.90, 0.86, 0.76, 0.45))
 	button.add_theme_font_size_override("font_size", 14)
-	button.custom_minimum_size = Vector2(200, 40)
+	button.custom_minimum_size = Vector2(200, 36)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	button.flat = false
 
@@ -239,8 +239,8 @@ func _layout_sheet() -> void:
 		var safe := Platform.safe_margins(self)
 		shift = Vector2((safe.x - safe.z) * 0.5, (safe.y - safe.w) * 0.5)
 		area = Vector2(maxf(8.0, size.x - safe.x - safe.z), maxf(8.0, size.y - safe.y - safe.w))
-	var card_w := minf(area.x * 0.86, 348.0)
-	var card_h := minf(area.y * 0.80, 580.0)
+	var card_w := minf(area.x * 0.88, 352.0)
+	var card_h := minf(area.y * 0.84, 592.0)
 	var hw := card_w * 0.5
 	var hh := card_h * 0.5
 	if frame:
@@ -250,12 +250,12 @@ func _layout_sheet() -> void:
 		frame.offset_top = -hh + shift.y
 		frame.offset_bottom = hh + shift.y
 	var ix := card_w * 0.135
-	var iy_t := card_h * 0.11
-	var iy_b := card_h * 0.145
+	var iy_t := card_h * 0.105
+	var iy_b := card_h * 0.125
 	panel.offset_left = -hw + ix + 6.0 + shift.x
 	panel.offset_right = hw - ix - 6.0 + shift.x
-	panel.offset_top = -hh + iy_t + 8.0 + shift.y
-	panel.offset_bottom = hh - iy_b - 16.0 + shift.y
+	panel.offset_top = -hh + iy_t + 6.0 + shift.y
+	panel.offset_bottom = hh - iy_b - 10.0 + shift.y
 	if _close_x:
 		var cs := 32.0
 		_close_x.anchor_left = 0.0
@@ -264,13 +264,23 @@ func _layout_sheet() -> void:
 		_close_x.anchor_bottom = 0.0
 		_close_x.position = Vector2(size.x * 0.5 + shift.x + hw - ix - cs - 4.0, size.y * 0.5 + shift.y - hh + iy_t + 6.0)
 		_close_x.size = Vector2(cs, cs)
-	if hero:
-		hero.custom_minimum_size = Vector2(0, clampf((card_h - iy_t - iy_b) * 0.40, 148.0, 200.0))
+	var panel_w := maxf(8.0, panel.offset_right - panel.offset_left)
+	var panel_h := maxf(8.0, panel.offset_bottom - panel.offset_top)
+	if buy_button:
+		var buy_w := minf(panel_w - 8.0, 248.0)
+		buy_button.custom_minimum_size = Vector2(buy_w, 96.0)
+	if restore_button:
+		restore_button.custom_minimum_size = Vector2(minf(panel_w - 12.0, 220.0), 36.0)
+	if reset_button:
+		reset_button.custom_minimum_size = Vector2(minf(panel_w - 12.0, 220.0), 36.0)
+	if status_label:
+		status_label.visible = not status_label.text.strip_edges().is_empty()
+	_fit_paywall_content(panel_h)
 	if features:
 		TextFit.fit(features, 13)
 	if restore_button:
 		TextFit.fit_button(restore_button, 14)
-	if status_label:
+	if status_label and status_label.visible:
 		TextFit.fit(status_label, 12)
 	if message_label:
 		TextFit.fit(message_label, 18)
@@ -421,17 +431,44 @@ func _set_status(text: String, loading: bool = false) -> void:
 	if status_label == null:
 		return
 	status_label.text = text
-	TextFit.fit(status_label, 12)
+	status_label.visible = not text.strip_edges().is_empty()
+	if status_label.visible:
+		TextFit.fit(status_label, 12)
+
+
+func _fit_paywall_content(panel_h: float) -> void:
+	if hero == null:
+		return
+	var vbox: VBoxContainer = $Panel/VBox
+	var hero_h := 156.0
+	hero.custom_minimum_size = Vector2(0, hero_h)
+	if buy_button:
+		buy_button.custom_minimum_size.y = 96.0
+	var guard := 0
+	while guard < 10:
+		var needed := vbox.get_combined_minimum_size().y
+		if needed <= panel_h - 4.0:
+			break
+		if hero_h > 112.0:
+			hero_h -= 8.0
+			hero.custom_minimum_size = Vector2(0, hero_h)
+		elif buy_button and buy_button.custom_minimum_size.y > 84.0:
+			buy_button.custom_minimum_size.y -= 4.0
+		else:
+			break
+		guard += 1
 
 
 func _fit_buy_caption() -> void:
 	if _buy_caption == null:
 		return
-	# The gold plate is narrower than the 216px button, so fit the caption to the oval.
-	var width := 168.0
+	# Keep clear padding inside the gold oval on every language.
+	var width := 148.0
 	if buy_button != null and buy_button.size.x > 8.0:
-		width = minf(168.0, buy_button.size.x * 0.76)
-	TextFit.fit(_buy_caption, 22, 0.58, width, true)
+		width = buy_button.size.x * 0.70
+	elif buy_button != null:
+		width = buy_button.custom_minimum_size.x * 0.70
+	TextFit.fit(_buy_caption, 20, 0.55, width, true)
 
 
 func _ensure_onetime_label() -> void:
